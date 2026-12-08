@@ -1,0 +1,763 @@
+---
+title: "Examining Conventional Mortgage Risk Lending Across Race/Ethnicity"
+author: "Gianna Gatling"
+date: "2026-11-17"
+output:
+  pdf_document:
+    fig_caption: true
+header-includes:
+  - \usepackage{placeins}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(dplyr)
+library(tidyr)
+library(knitr)
+library(tidyverse)
+Cencus_fiel<- read.csv("2025_pudb_sf_ctf.csv")
+Fannieorg<- Cencus_fiel %>%
+  filter(enterprise == 1)
+Freddieorg<- Cencus_fiel %>%
+  filter(enterprise == 2)
+```
+
+```{r, include=FALSE}
+Fannie_clean<- Fannieorg %>%
+  select(dti_cat, race1_borr, race2_borr, race3_borr, race4_borr, race5_borr, ethnicity_borr, income_ratio, ltv,  fed_guarantee_ctf, enterprise)%>%
+  filter(ethnicity_borr %in% c(1, 2)) %>%
+  mutate(
+    race_eth = case_when(
+      ethnicity_borr == 1     ~ "Hispanic",
+      race2_borr %in% 1:5     ~ "Two or more races",
+      race1_borr == 5         ~ "White",
+      race1_borr == 3         ~ "Black",
+      race1_borr == 2         ~ "Asian",
+      race1_borr %in% c(1, 4) ~ "Other",
+      TRUE                    ~ NA_character_
+    )
+  ) %>%
+  filter(!is.na(race_eth))
+
+
+Freddie_clean<- Freddieorg %>%
+  select(dti_cat, race1_borr, race2_borr, race3_borr, race4_borr, race5_borr, ethnicity_borr, income_ratio, ltv,  fed_guarantee_ctf, enterprise)%>%
+  filter(ethnicity_borr %in% c(1, 2)) %>%
+  mutate(
+    race_eth = case_when(
+      ethnicity_borr == 1     ~ "Hispanic",
+      race2_borr %in% 1:5     ~ "Two or more races",
+      race1_borr == 5         ~ "White",
+      race1_borr == 3         ~ "Black",
+      race1_borr == 2         ~ "Asian",
+      race1_borr %in% c(1, 4) ~ "Other",
+      TRUE                    ~ NA_character_
+    )
+  ) %>%
+  filter(!is.na(race_eth))
+
+fspd <- function(x) {
+zz <- fivenum(x,na.rm=2);
+zz[4] - zz[2] }
+
+
+Freddie_clean <- Freddie_clean %>% 
+  select(- c(race1_borr, race2_borr, race3_borr, race4_borr, race5_borr, ethnicity_borr))
+
+Fannie_clean<- Fannie_clean %>%
+  select(- c(race1_borr, race2_borr, race3_borr, race4_borr, race5_borr, ethnicity_borr))
+  
+```
+
+# 1. Executive Summary
+
+The purpose of this project is to show whether racial differences exist in the mortgage risk profiles of borrowers receiving Conventional loans acquired by Fannie Mae and Freddie Mac. After assessment of racial distributions across debt-to-income (DTI), loan-to-value (LTV), and income ratios, there is evidence of consistent differences from White borrowers across the two enterprises. Black and Hispanic borrowers are more concentrated in higher DTI categories and have higher mean LTV rates than White borrowers. Additionally, Asian borrowers have higher median income ratios than White borrowers, while Black and Hispanic borrowers have lower median income ratios. All in all, showcasing that minority groups who've borrowed Conventional loans are more at risk than White borrowers. Synthesizing the results, the data suggests that racial differences persist in Conventional mortgage portfolios across multiple dimensions of borrower risk, extending beyond what could be explained by looking at interest rates alone.
+
+
+# 2. Introduction
+
+## 2.1. General Background 
+
+Over decades there have been various studies investigating whether racial disparities in mortgage lending and pricing still persist in a company's pricing and underwriting system. Prior work has found that minority borrowers tend to have higher interest rates than White borrowers with comparable credit profiles (Affairs, 2018), and that race and ethnicity could perhaps explain a lot of the denial disparities seen in automated underwriting systems (Bhutta et al., 2022). Within conventional lending, however, where loans carry no federal guarantee, average interest rates can be fixed so they are inherently race-neutral when other factors are held constant. This raises a question: if prices and rates look similar, how can we tell whether disparities remain? 
+
+Interest rates are only one metric of a mortgage portfolio and thus capture little about how mortgage lenders are treating borrowers. Lenders also evaluate how much risk a borrower brings to the loan, and disparities could appear in who is approved at a given level of risk rather than in the rate charged. This project aims to examine three other aspects of a mortgage risk profile: debt-to-income (DTI); the measure of a borrowers debt burden relative to their income, loan-to-value; a rate reflecting the lender's exposure, and borrowers' income ratio. Using loans acquired by Fannie Mae and Freddie Mac, the two government-sponsored enterprises that purchase the majority of Conventional mortgages in the U.S., I ask whether borrowers of different races and ethnicities are concentrated in different parts of these distributions, and whether any such differences are consistent across the two enterprises.
+
+## 2.2 Data 
+
+The data used for this analysis was acquired from the Federal Housing Finance Agency (FHFA), the agency responsible for the oversight of Fannie Mae and Freddie Mac data and governance. The original dataset had 2,093,767 individual level mortgages for single-family 1-4 unit properties for the year of 2025. For coding efficiency the data was split by enterprise into two data frames and all rows that were missing information for the variables of interest, and that had other types of federal guaranteed other than Conventional were removed. The final data sets used in analysis were: Freddie Mac (923,410 observations) and Fannie Mae (848,229 observations), both of which contains the variables of interest: `race_eth`: documented race/ethnicity per borrower, `dti_cat`: categorical debt-to-income ratio, `ltv`: borrower's loan-to-value ratio, `income_ratio`: annual income relative to area median family income, `fed_guarantee_ctf`: (1: Conventional loan), and `enterprise`: Enterprise (1 Fannie M, 2 Freddie M). 
+
+```{r, echo=FALSE}
+kable(head(Fannie_clean), caption = "Fannie Mae Data Preview")
+kable(head(Freddie_clean), caption = "Freddie Mac Data Preview")
+```
+
+
+# 3. Approach 
+
+To showcase racial differences in mortgage risk profiles each variable: `dti_cat`, `ltv`,  and `income_ratio` was investigated to determine the group distributions across these metrics. Debt-to-Income ratio was encoded categorically in the original data set, thus, median deviations and median polish were conducted to observe the effects of race on DTI relative to debt-burden category effects. Freeman-Tukey residuals were also used to assess how each group's DTI distribution departs from what is expected given the DTI category effects. Secondly, continuous variables such as `ltv` and `income_ratio`, were tested using Tukey's Honestly Significant Difference (HSD) test in order to assess all pairwise comparisons across race groups. During analysis `income ratio` was Bootstrapped to account for the skewness of the data. All analyses were also stratified by Enterprise to determine if the existing differences are relatively consistent across the two company algorithms. These comparisons are descriptive and do not attempt to isolate the independent effect of race after controlling for other borrower or loan characteristics.
+
+
+
+# 4. Results 
+
+## 4.1 Debt-to-Income Ratio (DTI)
+
+To assess differences in debt-to-income across ethnicities median deviations for each DTI category were calculated, showing how a group differs from the typical group at that DTI. This allowed any baseline effects to be removed and show the underlying distribution of DTI without extreme outliers pulling the estimates. Median polish was then conducted and followed by a plot of Freeman-Tukey residuals to demonstrate the effects of the underlying median deviations across racial groups. 
+
+```{r, include=FALSE}
+## Cleaning data 
+Fannie_clean<- Fannie_clean %>%
+  filter(fed_guarantee_ctf == 1)%>%
+  mutate(
+    dti_cat = as.factor(dti_cat),
+    race_eth = as.factor(race_eth)
+  )%>% 
+  filter(dti_cat != 99) %>%
+  drop_na()
+
+Freddie_clean<- Freddie_clean %>%
+  filter(fed_guarantee_ctf == 1)%>%
+  mutate(
+    dti_cat = as.factor(dti_cat),
+    race_eth = as.factor(race_eth)
+  )%>%
+  filter(dti_cat != 99) %>%
+  drop_na()
+
+dti_fre<- table(Fannie_clean$race_eth, Fannie_clean$dti_cat)
+
+
+dti_freq<-round(prop.table(dti_fre, margin = 1) * 100, 2)
+
+## Getting medians for fannie mae dti_deviations 
+
+category_medians <- apply(dti_freq, 2, median, na.rm = TRUE)
+
+dti_deviations <- dti_freq
+
+for (i in 1:ncol(dti_freq)) {
+  dti_deviations[, i] <- dti_freq[, i] - category_medians[i]
+}
+
+
+
+## Freddie mac median deviations 
+dti_freq2<- table(Freddie_clean$race_eth, Freddie_clean$dti_cat)
+
+
+dti_freq2<-round(prop.table(dti_freq2, margin = 1) * 100, 2)
+category_medians2 <- apply(dti_freq2, 2, median, na.rm = TRUE)
+
+dti_deviations2 <- dti_freq2
+
+for (i in 1:ncol(dti_freq2)) {
+  dti_deviations2[, i] <- dti_freq2[, i] - category_medians2[i]
+}
+
+```
+
+
+```{r, echo=FALSE, comment= NA}
+stem(dti_deviations) # Fannie Mae
+stem(dti_deviations2) # Freddie Mac
+```
+
+
+The stem-and-leaf plots revealed that Freddie Mac and Fannie Mae DTI distributions are roughly similar, with most median deviations centered around 0, and outliers at +/- 3 points on both plots. The Freddie Mac tails seems more spread than what is observed by Fannie Mac. This answers the earlier question that distributions of DTI are consistent between Enterprises, suggesting that the patterns are not specific to one enterprise. Though stem-and-leaf plots show consistency, median polish, and Freeman-Tukey residuals will showcase the magnitude of the effect and the groups that contribute to the observed differences.  
+
+```{r, include=FALSE}
+#DTI cleaning 
+library(dplyr)
+library(forcats)
+Fannie_clean <- Fannie_clean %>%
+  mutate(dti_grp = fct_collapse(factor(dti_cat),
+    "15"   = "10",
+    "25" = "20",
+    "34" = "30",
+    "37" = c("36", "37", "38", "39"),
+    "42" = c("40", "41", "42", "43","44"),
+    "47" = c("45", "46", "47", "48","49"),
+    "50" = "50",
+    "60" = "60"))
+
+Freddie_clean <- Freddie_clean %>%
+  mutate(dti_grp = fct_collapse(factor(dti_cat),
+    "15"   = "10",
+    "25" = "20",
+    "34" = "30",
+    "37" = c("36", "37", "38", "39"),
+    "42" = c("40", "41", "42", "43","44"),
+    "47" = c("45", "46", "47", "48","49"),
+    "50" = "50",
+    "60" = "60"))
+
+Fannie_mp<- Fannie_clean %>%
+  filter(dti_grp != 60) %>%
+  droplevels()
+
+Freddie_mp<- Freddie_clean %>%
+  filter(dti_grp != 60) %>%
+  droplevels()
+
+```
+
+```{r, include=FALSE}
+## Conducting median polish for the tables 
+prmedpol <- function(fit, digits = 3, rlab, clab)
+{
+        if(missing(rlab))
+                rlab <- format(1:length(fit$row))
+        if(missing(clab))
+                clab <- format(1:length(fit$col))
+        prmatrix(round(rbind(cbind(fit$res, fit$row), c(fit$col, fit$overall)),
+                digits), rowlab = c(rlab, "Col"), collab = c(clab, "Row"))
+        invisible()
+}
+
+
+dtifan_mp<- table(Fannie_mp$race_eth, Fannie_mp$dti_grp)
+
+
+dtifan_mp<-round(prop.table(dtifan_mp, margin = 1) * 100, 2)
+
+dtifred_mp<- table(Freddie_mp$race_eth, Freddie_mp$dti_grp)
+
+
+dtifred_mp<-round(prop.table(dtifred_mp, margin = 1) * 100, 2)
+
+
+Fannie_medp<- medpolish(dtifan_mp)
+
+
+Freddie_medp<- medpolish(dtifred_mp)
+
+
+```
+
+
+To examine which variable had a larger effect on loans acquired by the enterprises, median polish was conducted with aggregated DTI categories (37 = 36:39 ; 42 = 40:44, 47 = 45:49) to reduce sparsity and the possibility of empty cells. The results yielded a final residual measure of 55.9875 for Fannie Mae and a final measure of 57.245 for Freddie Mac, meaning that the two enterprises are consistent. As both median polishes had a successful reduction in measure, it suggests the underlying data changed very slightly following iterations. The median polish residuals are shown below.\
+
+
+
+
+
+```{r Fannie-Median-Polish, echo=FALSE}
+knitr::kable(round(Fannie_medp$res, 3),
+             caption = "Fannie Mae Median Polish Residuals")
+```
+
+
+```{r Freddie-Median-Polish, echo=FALSE}
+knitr::kable(
+  round(Freddie_medp$res, 3),
+  caption = "Freddie Mac Median Polish Residuals"
+)
+```
+
+
+
+```{r, include=FALSE}
+pctfit <- function(mat,fit) {
+m1 <- median(mat)
+num1 <- sum(abs(mat-m1))
+print(1-sum(abs(fit$res))/num1) }
+
+round(pctfit(dtifan_mp, Fannie_medp), 3)
+```
+
+```{r, include=FALSE}
+round(pctfit(dtifred_mp, Freddie_medp),3 )
+```
+
+For both enterprises, all race effects remain within +/- 0.8 which is relatively small in contrast to column effects which remain within +/- 15. Though the racial effects are small it doesn't mean that the differences are absent overall, in fact, the dramatic race-by-category departures are seen in the residuals above.  Hispanics are observed to have the largest negative row effect in both data sets, this is contrasted with the "Other" racial category which has the largest positive effects, however, these effects are still minute. Certain groups also exhibit large deviations within categories; White borrowers have large negative residuals in the 42 and 47 categories (-1.351 and -5.6666 respectively) while Black and Hispanic borrowers exhibit large negative residuals in the lower DTI categories, suggesting the minority groups are greatly clustered in higher DTI categories above 37. 
+
+ The median polish decomposition accounted for approximately 82% of the variation in each race-by-DTI category for both enterprises. The remaining residuals show that certain race and DTI category combinations still deviate from the additive pattern, and should be looked into in the future.\
+
+
+```{r, include=FALSE}
+library(tidyverse)
+
+# 1. Counts (not percentages), same grouping as the median polish
+dtifan_ct  <- table(Fannie_mp$race_eth,  Fannie_mp$dti_grp)
+dtifred_ct <- table(Freddie_mp$race_eth, Freddie_mp$dti_grp)
+
+# 2. Freeman-Tukey residuals function
+ft_resid <- function(tab) {
+  E <- outer(rowSums(tab), colSums(tab)) / sum(tab)   # expected under independence
+  sqrt(tab) + sqrt(tab + 1) - sqrt(4 * E + 1)
+}
+
+ft_fan  <- ft_resid(dtifan_ct)
+ft_fred <- ft_resid(dtifred_ct)
+
+# 3. Long format for plotting, both enterprises together
+to_long <- function(m, enterprise) {
+  df <- as.data.frame(as.table(m))
+  names(df) <- c("race_eth", "dti_grp", "ft")
+  df$dti_grp    <- factor(df$dti_grp, levels = colnames(m))  # keep bin order
+  df$enterprise <- enterprise
+  df
+}
+
+ft_all <- bind_rows(to_long(ft_fan,  "Fannie Mae"),
+                    to_long(ft_fred, "Freddie Mac"))
+
+# 4. Line plot, same style as your median polish plot
+ft_residuals<-ggplot(ft_all, aes(dti_grp, ft, color = race_eth, group = race_eth)) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_line() + geom_point() +
+  facet_wrap(~ enterprise) +
+  labs(title = "Freeman-Tukey residuals: DTI by race/ethnicity",
+       x = "DTI Group", y = "Freeman-Tukey residual",
+       color = "Race/Ethnicity") +
+  theme_minimal()
+```
+
+
+```{r, fig.cap= "Freeman Tukey Residuals", echo=FALSE, fig.width= 10, fig.height= 5}
+ft_residuals
+```
+
+\FloatBarrier
+
+Freeman-Tukey residuals show the same ordering of groups across DTI categories in both Fannie Mae and Freddie Mac. These results are consistent with the prior median polish results, showcasing that White borrowers are over-represented in the lower DTI categories and under-represented in the highest categories. Hispanic and Black borrowers show the exact opposite pattern, with Asians closely following. Borrowers that classify as `Other` and `Two or more races` both have deviations close to 0; with negative deviations when DTI is low, and positive deviations when DTI is higher, following an almost similar pattern to the minority groups. All races converge to 0 in the middle 37 category and at the end when the debt-to-income ratio is 0.50+, which may indicate that departures from independence are pronounced at more extreme levels of DTI rather than being uniformly distributed. 
+
+Examining racial groups and ethnicities across DTI categories showed that while racial differences in debt burden amongst those who borrow Conventional loans with Fannie Mae and Freddie Mac do persist, it does not explain more variation than DTI category.
+
+
+
+
+## 4.2 Loan-To-Value Ratio (LTV)
+
+A larger Loan-to-Value rate means that the lender (i.e Fannie Mae/Freddie Mac) takes on more risk after purchasing (Goff, 2026). From the lenders perspective this risk often leads to more exposure, since less equity is left in the hands of the borrower; if the property value declines the borrower may end up paying more than what the property is worth. It's important to investigate where minority groups sit relative to White borrowers in terms of LTV so that one can observe if these disparities exist. 
+
+
+```{r LTV-Letter-Values, echo=FALSE}
+Fannie_lv <- Fannie_clean %>%
+  group_by(race_eth) %>%
+  summarise(
+    M = median(ltv, na.rm = TRUE),
+    Low_F = quantile(ltv, 0.25, na.rm = TRUE),
+    Up_F = quantile(ltv, 0.75, na.rm = TRUE),
+    Low_E = quantile(ltv, 0.125, na.rm = TRUE),
+    Up_E = quantile(ltv, 0.875, na.rm = TRUE),
+    Lo_S = quantile(ltv, 0.0625, na.rm = TRUE),
+    Upper_S = quantile(ltv, 0.9375, na.rm = TRUE),
+    Fourth_Spread = fspd(ltv))
+
+kable(Fannie_lv, digits = 2,
+      caption = "LTV Letter Values by Race: Fannie Mae")
+
+Freddie_lv <- Freddie_clean %>%
+  group_by(race_eth) %>%
+  summarise(
+    M = median(ltv, na.rm = TRUE),
+    Low_F = quantile(ltv, 0.25, na.rm = TRUE),
+    Up_F = quantile(ltv, 0.75, na.rm = TRUE),
+    Low_E = quantile(ltv, 0.125, na.rm = TRUE),
+    Up_E = quantile(ltv, 0.875, na.rm = TRUE),
+    Lo_S = quantile(ltv, 0.0625, na.rm = TRUE),
+    Upper_S = quantile(ltv, 0.9375, na.rm = TRUE),
+    Fourth_Spread = fspd(ltv))
+
+kable(Freddie_lv, digits = 2,
+      caption = "LTV Letter Values by Race: Freddie Mac")
+```
+
+As noted by the letter displays above, median Loan-to-Value rate in Fannie Mae is pretty consistent across racial groups, with the exception of Hispanic borrowers that have a high typical LTV (85). In Freddie Mac, however, more differences are seen in the median LTV across groups; Hispanics have the highest median LTV (82) and Asian borrowers having the lowest median LTV (79). Most patterns seen in the quantiles are consistent across Enterprises with minimal differences. White borrowers have the largest spread followed by borrowers that selected "Other" ; Hispanic and Black borrowers have the lowest spreads (23 and 26/27 respectively), having  greater amount of loans clustered around the higher LTV rates, than other racial groups.\
+
+
+To determine if these differences were significant Tukey's HSD test was used to assess all pairwise comparisons while controlling the Type 1 error rate. The results of pairwise comparisons for White borrowers and the other racial groups are shown below.   
+
+```{r, include=FALSE}
+# Tukeys HSD test for multiple comparisons 
+#plot for it 
+
+fit_f <- aov(ltv ~ race_eth, data = Fannie_clean)
+tuk_fan<-TukeyHSD(fit_f)
+
+tuk_fan
+
+fit_m <- aov(ltv ~ race_eth, data = Freddie_clean)
+tuk_fred<-TukeyHSD(fit_m)
+
+tuk_fred
+
+tuk_fan$race_eth
+
+
+```
+
+```{r Tukey-HSD-Comparisons, echo=FALSE}
+library(stringr)
+
+confidence <- as.data.frame(tuk_fan$race_eth)
+confidence$Comparison <- rownames(confidence)
+
+confidence2 <- as.data.frame(tuk_fred$race_eth)
+confidence2$Comparison <- rownames(confidence2)
+
+confidence <- confidence %>%
+  filter(grepl("White", Comparison))
+
+confidence2 <- confidence2 %>%
+  filter(grepl("White", Comparison))
+
+knitr::kable(
+  confidence,
+  digits = 3,
+  caption = "Fannie Mae: LTV difference with White Borrowers"
+)
+
+knitr::kable(
+  confidence2,
+  digits = 3,
+  caption = "Freddie Mac: LTV difference with White Borrowers"
+)
+```
+
+Tukey's HSD test analyzes differences amongst mean Loan-to-Value rates between racial groups. Due to sample size, all pairwise comparisons with White borrowers as a factor yielded significant adjusted p-value using $a = 0.01$, so the magnitude of the difference is the largest takeaway. White borrowers having a negative difference in LTV when compared with the other racial groups could suggest that within this population of Conventional mortgages White borrowers tend to finance less proportions of the property value than borrowers who classify as otherwise. Hispanic and Black borrowers have the highest mean difference in LTV rate from White borrowers, whereas Asian borrowers have the lowest mean difference.
+
+
+```{r , fig.cap= "LTV Comparison Plot", echo=FALSE, fig.width= 10, fig.height= 5}
+tuk_fan_df  <- as.data.frame(tuk_fan$race_eth)
+tuk_fan_df$comparison <- rownames(tuk_fan_df)
+tuk_fan_df$enterprise <- "Fannie Mae"
+
+tuk_fred_df <- as.data.frame(tuk_fred$race_eth)
+tuk_fred_df$comparison <- rownames(tuk_fred_df)
+tuk_fred_df$enterprise <- "Freddie Mac"
+
+tuk_white <- bind_rows(tuk_fan_df, tuk_fred_df) %>%
+  filter(str_detect(comparison, "White")) %>%
+  mutate(group = str_remove(comparison, "-?White-?"),   
+         d     = -diff,   # group minus White
+         low   = -upr,
+         high  = -lwr)
+
+ggplot(tuk_white, aes(d, reorder(group, d))) +
+  geom_vline(xintercept = 0, color = "red", linetype = "dashed") +
+  geom_errorbar(aes(xmin = low, xmax = high), orientation = "y", width = 0.25) +
+  geom_point() +
+  facet_wrap(~ enterprise) +
+  labs(x = "Difference in mean LTV (group - White)", y = NULL,
+       title = "Tukey HSD: Loan-to-Value Differences from White borrowers") +
+  theme_minimal()
+```
+
+\FloatBarrier
+
+The graph demonstrates the differences in reference to each other, with intervals containing 0 indicating no difference in mean LTV from White borrowers. The partitioned plots show that Fannie Mae and Freddie Mac exhibit a similar pattern in LTV rate across racial groups. Those that are `Other` and multiracial have larger spreads in their mean difference which suggests some uncertainty as a dominant race cannot be pinpointed. This may indicate that there is not a statistically significant difference between White and Asian borrowers, not that one fails to exist.
+
+
+
+
+
+
+
+
+## 4.3 Income ratio
+
+Income is one of the most important parts in a borrower's mortgage risk profile. As one's income increases the interest rate on a mortgage tends to decrease, however its possible that due to racial disparities this system may sometimes fail to persist. 
+
+In the context of Conventional loans, Income ratio for borrowers in both Freddie Mac and Fannie Mae is extremely right-skewed as the distances from the median to the upper letter values are far greater than the distances to the lower ones, as seen below. The pattern becomes even more apparent when examining the eighths and sixteenths which shows that the upper tail extends considerably farther from the median than the lower tail. White borrowers also have a particularly extended upper tail, reaching 2.86 at the sixteenth upper value.
+
+
+```{r Income-Ratio-Letter-Values, echo=FALSE}
+Fannie_income <- Fannie_clean %>%
+  group_by(race_eth) %>%
+  summarise(
+    M = median(income_ratio, na.rm = TRUE),
+    Low_F = quantile(income_ratio, 0.25, na.rm = TRUE),
+    Up_F = quantile(income_ratio, 0.75, na.rm = TRUE),
+    Low_E = quantile(income_ratio, 0.125, na.rm = TRUE),
+    Up_E = quantile(income_ratio, 0.875, na.rm = TRUE),
+    Lo_S = quantile(income_ratio, 0.0625, na.rm = TRUE),
+    Upper_S = quantile(income_ratio, 0.9375, na.rm = TRUE),
+    Fourth_Spread = fspd(income_ratio))
+
+kable(Fannie_income, digits = 2,
+      caption = "Income Ratio Letter Values by Race: Fannie Mae")
+
+Freddie_income <- Freddie_clean %>%
+  group_by(race_eth) %>%
+  summarise( 
+     M = median(income_ratio, na.rm = TRUE),
+    Low_F = quantile(income_ratio, 0.25, na.rm = TRUE),
+    Up_F = quantile(income_ratio, 0.75, na.rm = TRUE),
+    Low_E = quantile(income_ratio, 0.125, na.rm = TRUE),
+    Up_E = quantile(income_ratio, 0.875, na.rm = TRUE),
+    Lo_S = quantile(income_ratio, 0.0625, na.rm = TRUE),
+    Upper_S = quantile(income_ratio, 0.9375, na.rm = TRUE),
+    Fourth_Spread = fspd(income_ratio))
+
+kable(Freddie_income, digits = 2,
+      caption = " Income Ratio Letter Values by Race: Freddie Mac")
+```
+
+The asymmetry suggests that extreme values may influence the group means, and thus comparing medians would prove to be more reliable and representative of the differences observed in the data. To also avoid the assumption of a normal distribution, the median differences from White borrowers were bootstrapped and investigated to estimate the sampling variability and confidence intervals of the differences in medians for the underlying income-ratio distributions. Medians were chosen because they are more resistant to extreme observations and skewness than means, making them particularly appropriate for the right-skewed income-ratio distributions.
+
+
+```{r, include=FALSE}
+set.seed(1)
+B <- 1000   # test with 200 first
+
+dat<-  bind_rows(Fannie_clean  %>% mutate(enterprise = "Fannie Mae"),
+                     Freddie_clean %>% mutate(enterprise = "Freddie Mac"))
+
+boot_one <- function(dat, enterprise) {
+  white  <- dat$income_ratio[dat$race_eth == "White"]
+  w_med  <- replicate(B, median(sample(white, replace = TRUE)))
+
+  groups <- setdiff(unique(as.character(dat$race_eth)), "White")
+  bind_rows(lapply(groups, function(g) {
+    x <- dat$income_ratio[dat$race_eth == g]
+    tibble(enterprise = enterprise,
+           group = g,
+           diff  = replicate(B, median(sample(x, replace = TRUE))) - w_med)
+  }))
+}
+
+reps <- bind_rows(boot_one(Fannie_clean,  "Fannie Mae"),
+                  boot_one(Freddie_clean, "Freddie Mac"))
+```
+
+```{r BS-CI, echo=FALSE}
+
+ci_tab <- reps %>%
+  group_by(enterprise, group) %>%
+  summarise(estimate = mean(diff),
+            lower = quantile(diff, 0.025),
+            upper = quantile(diff, 0.975), .groups = "drop") 
+kable(ci_tab, digits = 3,
+        col.names = c("Enterprise", "Group", "Estimate", "2.5%", "97.5%"),
+        caption = "95% Bootstrap CIs for median income ratio differences from White borrowers")
+```
+
+
+For both enterprises, Asian borrowers have higher median income ratios than White borrowers (0.225 for Fannie Mae and 0.188 for Freddie Mac), while Black borrowers (-0.209 and -0.193) and Hispanic borrowers (-0.115 and -0.107) have lower median income ratios. The 95% bootstrap confidence intervals for these groups do not contain zero, suggesting that these median differences are distinguishable from zero.
+
+
+```{r, fig.cap= "BS-boxplot" , echo=FALSE, fig.width=10, fig.height=5}
+ggplot(reps, aes(group, diff)) +
+  geom_boxplot(outlier.shape = 1, outlier.size = 0.8) +
+  geom_hline(yintercept = 0, color = "red", linetype = "dashed") +
+  facet_wrap(~ enterprise) +
+  labs(x = NULL,
+       y = "Bootstrapped median difference from White (income ratio)",
+       title = "Bootstrapped income ratio differences from White borrowers") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+\FloatBarrier
+
+
+The boxplots show the bootstrap distributions of the estimated median differences, with the red dashed line marking zero. Distributions entirely above or below this line support the same interpretation as the confidence intervals, while distributions that overlap zero indicate greater uncertainty about whether a difference exists. In both enterprises, borrowers that are Other and Two or more Races are very outlier heavy, illuminating high and low extreme values in the two racial groups. The results across company are less consistent: the Fannie Mae confidence intervals do not contain zero, indicating differences from White borrowers, but the Freddie Mac intervals does include zero. This uncertainty in the differences from White borrowers could be a result of the different racial subgroups encapsulated within them.
+
+
+```{r, fig.cap= "Original Spread vs. Level Plots", echo=FALSE, fig.width=7, fig.height=3}
+par(mfrow= c(1,2))
+med <- sapply(split(Fannie_clean$income_ratio, Fannie_clean$race_eth), median)
+fs  <- sapply(split(Fannie_clean$income_ratio, Fannie_clean$race_eth), fspd)
+plot(med, fs, main = "Fannie Mae Spread vs Level", xlab = "Median", ylab = "Fourth-Spread")
+
+medu <- sapply(split(Freddie_clean$income_ratio, Freddie_clean$race_eth), median)
+fsu  <- sapply(split(Freddie_clean$income_ratio, Freddie_clean$race_eth), fspd)
+plot(medu, fsu, main = "Freddie Mac Spread vs Level",xlab = "median", ylab = "fourth-spread")
+```
+
+\FloatBarrier
+
+```{r, include=FALSE}
+line(log(med), log(fs))
+fit_sl <- line(log(med), log(fs))
+coef(fit_sl)          # intercept and slope b
+power <- 1 - coef(fit_sl)[2]
+power
+```
+
+
+A spread-versus-level plot was created across enterprises to assess distribution shape and improve the assumptions for subsequent analysis (Tukey's HSD test). The transformation power was calculated as $p= 1-b$, with p=1 yielding no evidence for a transformation. Income Ratio yielded approximately 0.35 for both companies, indicating a root transformation rather than a logarithmic one. The  plot also showcases a positive linear relationship between fourth-spread and median per racial group. To determine this choice visually, qq plots were created following the fit of a root and log transformation, as well as a plot of the data on the original scale.
+
+```{r, echo=FALSE}
+
+#fannie transformation fitting 
+fit_fan<- aov(income_ratio ~ race_eth, data = Fannie_clean) #reg
+Fannie_clean$inc_t  <- sqrt(Fannie_clean$income_ratio) #sqrt
+fit_fan_t  <- aov(inc_t ~ race_eth, data = Fannie_clean)
+tuk_fan_t  <- TukeyHSD(fit_fan_t)
+Fannie_clean$inc_l <- log(Fannie_clean$income_ratio) # log
+fit_fan_l <- aov(inc_l ~ race_eth, data = Fannie_clean)
+tuk_fan_l  <- TukeyHSD(fit_fan_l)
+
+# freddie transformation fitting
+fit_fred<- aov(income_ratio ~ race_eth, data = Freddie_clean)# reg
+tuk_fredd<- aov(fit_fred)
+Freddie_clean$inc_t  <- sqrt(Freddie_clean$income_ratio) #sqrt
+fit_fred_t  <- aov(inc_t ~ race_eth, data = Freddie_clean)
+tuk_fred_t  <- TukeyHSD(fit_fred_t)
+Freddie_clean$inc_l <- log(Freddie_clean$income_ratio) # log
+fit_fred_l <- aov(inc_l ~ race_eth, data = Freddie_clean)
+tuk_fred_l  <- TukeyHSD(fit_fred_l)
+
+```
+
+```{r , fig.cap= "Transformed QQ-Plots", echo=FALSE}
+
+par(mfrow= c(1,3))
+qqnorm(residuals(fit_fan),   main = "Original");    qqline(residuals(fit_fan))
+qqnorm(residuals(fit_fan_t), main = "Square root"); qqline(residuals(fit_fan_t))
+qqnorm(residuals(fit_fan_l), main = "Log");         qqline(residuals(fit_fan_l))
+
+```
+
+\FloatBarrier
+
+The log transformation was selected because the income-ratio distribution is extremely right-skewed, with a long upper tail and several unusually large observations. Although the spread-versus-level analysis suggested that a square-root transformation may be appropriate, the QQ plots showed that the log transformation produced a distribution that followed the reference line more closely overall.
+
+```{r, fig.cap= "Transformed Spread vs. Level Enterprise Plots" , echo=FALSE, fig.width= 7, fig.height= 3}
+par(mfrow= c(1,2))
+med_l <- sapply(split(Fannie_clean$inc_l, Fannie_clean$race_eth), median)
+fs_l <- sapply(split(Fannie_clean$inc_l, Fannie_clean$race_eth), fspd)
+plot(med_l, fs_l,
+     main = "Spread vs. Level: Fannie Mae",
+     xlab = "Median of Log Income Ratio",
+     ylab = "4th Spread of Log Income Ratio",
+     pch = 19,
+     cex = 1.2,
+     cex.main = 1.2,
+     cex.lab = 1.1,
+     col = "black")
+
+
+med_lf <- sapply(split(Freddie_clean$inc_l, Freddie_clean$race_eth), median)
+fs_lf  <- sapply(split(Freddie_clean$inc_l, Freddie_clean$race_eth), fspd)
+plot(med_lf, fs_lf,
+     main = "Spread vs. Level: Freddie Mac",
+     xlab = "Median of Log Income Ratio",
+     ylab = "4th Spread of Log Income Ratio",
+     pch = 19,
+     cex = 1.2,
+     cex.main = 1.2,
+     cex.lab = 1.1,
+     col = "black")
+
+```
+
+\FloatBarrier
+
+Although the original spread-versus-level analysis indicated a relationship between the group medians and fourth spreads, this relationship became less apparent following the log transformation. This reduction is desirable because it suggests that the log transformation improved the consistency of variability across racial groups. The graphs appear to be similar across enterprises, illuminating consistent patterns in log median income across Fannie Mae and Freddie Mac. Additionally Fannie Mae appears to have a larger logged fourth-spread across racial groups than what is exhibited by Freddie Mac, this does not necessarily generalize to greater overall variability among individual borrowers. One limitation is that there still seems evidence that the relationship wasn't eliminated entirely, and further assessment might lead to refitting with a different transformation.\
+
+
+
+
+Following investigation of log-transformed Income Ratios, Tukey's HSD test for multiple comparisons was conducted with White borrowers serving as the reference group. The results are the geometric mean differences in income ratio across racial groups, with 1 indicating no difference in geometric mean income ratio from White borrowers, greater than 1 indicating a higher geometric mean income ratio, and lower than 1 indicating a lower geometric mean income ratio. The Tukey comparisons are plotted and shown below.
+
+```{r , fig.cap= "Tukey Geomentric Mean Comparisons", echo=FALSE, fig.width=10, fig.height= 5}
+tuk_fan_df  <- as.data.frame(tuk_fan_l$race_eth)
+tuk_fan_df$comparison  <- rownames(tuk_fan_df)
+tuk_fan_df$enterprise  <- "Fannie Mae"
+
+tuk_fred_df <- as.data.frame(tuk_fred_l$race_eth)
+tuk_fred_df$comparison <- rownames(tuk_fred_df)
+tuk_fred_df$enterprise <- "Freddie Mac"
+
+tuk_white_l <- bind_rows(tuk_fan_df, tuk_fred_df) %>%
+  filter(str_detect(comparison, "White")) %>%
+  mutate(group = str_remove(comparison, "-?White-?"),
+         ratio = exp(-diff),    # group / White (flipped sign, then exponentiated)
+         low   = exp(-upr),
+         high  = exp(-lwr))
+
+ggplot(tuk_white_l, aes(ratio, reorder(group, ratio))) +
+  geom_vline(xintercept = 1, color = "red", linetype = "dashed") +
+  geom_errorbar(aes(xmin = low, xmax = high), orientation = "y", width = 0.25) +
+  geom_point() +
+  facet_wrap(~ enterprise) +
+  labs(x = "Ratio of geometric-mean income ratio (group / White)", y = NULL,
+       title = "Tukey HSD on log(income ratio): differences from White") +
+  theme_minimal()
+```
+
+\FloatBarrier
+
+```{r, include=FALSE}
+boot_log <- function(dat, enterprise) {
+  white <- log(dat$income_ratio[dat$race_eth == "White"])
+  w_med <- replicate(B, median(sample(white, replace = TRUE)))
+
+  groups <- setdiff(unique(as.character(dat$race_eth)), "White")
+
+  bind_rows(lapply(groups, function(g) {
+    x <- log(dat$income_ratio[dat$race_eth == g])
+
+    tibble(
+      enterprise = enterprise,
+      group = g,
+      diff = replicate(B, median(sample(x, replace = TRUE))) - w_med
+    )
+  }))
+}
+
+```
+
+
+For Fannie Mae, Asian borrowers had a higher geometric mean income ratio than White borrowers, while Black, Hispanic, and Other borrowers had lower geometric mean income ratios. The confidence intervals for these comparisons do not cross 1, suggesting statistically significant differences which could be simply due to sample size. In Freddie Mac multiracial borrowers and those belonging to Other include 1, so the differences in income ratio appear to be insignificant in this model. Black, Hispanic and Asian borrowers have patterns consistent with Fannie Mae.\
+
+The bootstrapped distributions provide a comparison of median log income ratio relative to White borrowers, with the horizontal reference line at zero representing no difference in median income ratio from White borrowers. Black and Hispanic borrowers have negative log-transformed differences in income ratio from White borrowers, consistent with the results from the Tukey HSD test.\
+
+```{r , fig.cap= "BS Log-Transformed boxplot", echo=FALSE, fig.width=10, fig.height= 5}
+reps2 <- bind_rows(boot_log(Fannie_clean,  "Fannie Mae"),
+                  boot_log(Freddie_clean, "Freddie Mac"))
+
+ggplot(reps2, aes(group, diff)) +
+  geom_boxplot(outlier.shape = 1, outlier.size = 0.8) +
+  geom_hline(yintercept = 0, color = "red", linetype = "dashed") +
+  facet_wrap(~ enterprise) +
+  labs(x = NULL,
+       y = "Bootstrapped Log median difference from White",
+       title = "Bootstrapped Log income ratio differences from White borrowers") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+\FloatBarrier
+
+To interpret practically, Black and Hispanic borrowers that get Conventional loans tend to have a lower annual income relative to their area than White borrowers. Multiracial and Other categories in Freddie Mac, suggest no difference in log income ratio from White borrowers and uncertainty remains in those groups. The graph also illuminated that Asian borrowers in Freddie Mac have a slightly smaller difference with White borrowers than what is exhibited by Fannie Mae.\
+
+
+```{r Log-BS-CIs, echo=FALSE}
+ci_tab2 <- reps2 %>%
+  group_by(enterprise, group) %>%
+  summarise(estimate = mean(diff),
+            lower = quantile(diff, 0.025),
+            upper = quantile(diff, 0.975), .groups = "drop") 
+kable(ci_tab2, digits = 3,
+        col.names = c("Enterprise", "Group", "Estimate", "2.5%", "97.5%"),
+        caption = "95% percentile bootstrap CIs for log median income ratio differences from White borrowers")
+```
+
+
+Asian borrowers have positive median differences (0.185 and 0.151, respectively), while conversely, Black borrowers (-0.208 and -0.182) and Hispanic borrowers (-0.109 and -0.097) have negative median differences across both enterprises. The 95% percentile  confidence intervals for these three groups do not contain zero, providing support that the differences from White borrowers are significant. Overall, the bootstrap findings follow the same general patterns as the Tukey HSD comparisons, providing additional evidence for the consistency of the observed differences seen across enterprises. The results for Other (-0.050 and -0.005) and Two or more races borrowers (0.020, -0.011) are less consistent across enterprises and generally show smaller differences.
+
+
+
+# 5. Conclusion
+
+In conclusion this exploratory study determined that racial disparities exist in Conventional mortgage lending FHFA 2025 data, containing loan information acquired by Freddie Mac and Fannie Mae. Additionally, the disparities that were found are consistent and only vary slightly across enterprises. Across all three metrics; DTI, LTV and income ratio, Black and Hispanic borrowers sit in higher-risk positions than White borrowers in this population. Using median polish, it was found that Black and Hispanic borrowers are more concentrated in higher DTI categories (37: 50+) and underrepresented in lower DTI categories (10-30), while Asian borrowers follow similar patterns. The effects were only noticeable when examining residuals, and most of the variation seen could be attributed to DTI category. Loan-to-Value rates showed similar patterns, minority borrowers had higher mean differences from White borrowers and higher mean LTV rates. This suggests that isolated to this population, minority groups generally financed a greater proportion of their property's value within the analyzed loan portfolios. However, a higher LTV does not independently establish that a borrower experienced a worse lending outcome without controlling for other factors. A limitation for this conclusion is that the significance of the difference could be due to the large sample sizes, which is why magnitude of difference was the primary focus. Income ratio was the last metric examined and the data for both enterprises were outlier-heavy, right-skewed distributions. To account for consistency, median deviations in income ratio from White borrowers were bootstrapped to provide evidence that the observed patterns were robust. The trends shown by the Tukey HSD comparisons, and the bootstrapped confidence intervals show splits between racial groups and minority borrowers clustered around lower income ratios. In the future the skewness of the data should be more heavily examined since a log-transformation failed to eliminate the relationship between the medians and fourth-spreads. The results of assessing income ratio showed that minorities within those that get Conventional loans have a lower annual income relative to the area the property is in, as compared to White and Asian borrowers.\
+
+Racial disparities in mortgage risk lending still persist in 2025 data and are shown when examining the underlying distributions of different racial groups, across metrics other than interest rates and pricing. The results shown by assessing these metrics are isolated to this population of single-families who've borrowed a Conventional loan from Freddie Mac or Fannie Mae. 
+
+
+\newpage
+
+# 6. Bibliography
+
+- Affairs, P. (2018, November 13). Mortgage algorithms perpetuate racial bias in lending, study finds. Berkeley News. https://news.berkeley.edu/2018/11/13/mortgage-algorithms-perpetuate-racial-bias-in-lending-study-finds/
+
+- Bhutta, N., Aurel Hizmo, & Ringo, D. (2022, October 18). How much does racial bias affect mortgage lending? Evidence from human and algorithmic credit decisions. Federalreserve.Gov. https://www.federalreserve.gov/econres/feds/how-much-does-racial-bias-affect-mortgage-lending.htm
+
+- Federal Housing Finance Agency. (2025). Enterprise public use database: Data release of 2025 acquisitions. Federal Housing Finance Agency. https://www.fhfa.gov/document/d/pud/2025-enterprise-pudb-data-dictionary.pdf
+
+- Goff, K. (2026, July 31). What is a loan-to-value ratio? Bankrate. https://www.bankrate.com/mortgages/what-is-loan-to-value-ratio-ltv/
